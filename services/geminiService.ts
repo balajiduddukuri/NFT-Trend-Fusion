@@ -197,8 +197,8 @@ export const generateNFTConcept = async (config: NFTConfig): Promise<NFTConcept>
 // --- Generate NFT Image ---
 
 export const generateNFTImage = async (visualDescription: string, style: string): Promise<string> => {
-  // Using Imagen 3.0 for more reliable image generation than Flash Image
-  const model = "imagen-3.0-generate-001";
+  // Use gemini-2.5-flash-image directly to ensure compatibility and avoid 404s from restricted Imagen models.
+  const model = "gemini-2.5-flash-image";
   
   const prompt = `
     Create a high-quality NFT artwork. 
@@ -207,44 +207,29 @@ export const generateNFTImage = async (visualDescription: string, style: string)
     Description: ${visualDescription}.
     
     Quality requirements:
-    - 4K resolution, highly detailed, production ready
+    - High resolution, highly detailed, production ready
     - Professional studio lighting and composition
-    - Trending on ArtStation, Unreal Engine 5 render style, or intricate digital illustration (depending on style)
+    - Trending on ArtStation, Unreal Engine 5 render style
     - Vibrant colors, sharp details
     - No text or watermarks
   `;
 
   try {
-    const response = await ai.models.generateImages({
+    const response = await ai.models.generateContent({
       model,
-      prompt,
-      config: {
-        numberOfImages: 1,
-        aspectRatio: "1:1",
-        outputMimeType: "image/jpeg"
-      }
-    });
-
-    if (response.generatedImages?.[0]?.image?.imageBytes) {
-      return `data:image/jpeg;base64,${response.generatedImages[0].image.imageBytes}`;
-    }
-  } catch (error) {
-    console.error("Imagen generation failed, falling back to Gemini Flash:", error);
-    
-    // Fallback to gemini-2.5-flash-image if Imagen fails or is not available
-    const fallbackModel = "gemini-2.5-flash-image";
-    const fallbackResponse = await ai.models.generateContent({
-      model: fallbackModel,
       contents: {
         parts: [{ text: prompt }]
       }
     });
 
-    for (const part of fallbackResponse.candidates?.[0]?.content?.parts || []) {
+    for (const part of response.candidates?.[0]?.content?.parts || []) {
       if (part.inlineData) {
         return `data:${part.inlineData.mimeType};base64,${part.inlineData.data}`;
       }
     }
+  } catch (error) {
+    console.error("Gemini Flash Image generation failed:", error);
+    throw error; // Re-throw to be handled by the caller
   }
 
   throw new Error("No image generated");

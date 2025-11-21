@@ -53,8 +53,12 @@ export const ResultDisplay: React.FC<ResultDisplayProps> = ({ result, onReset, o
                 </div>
               </div>
             ) : (
-              <div className="aspect-square bg-gray-800 rounded-xl flex items-center justify-center text-gray-500">
-                Image generation failed
+              <div className="aspect-square bg-gray-800 rounded-xl flex items-center justify-center text-gray-500 flex-col gap-2 text-center p-4">
+                <div className="w-12 h-12 rounded-full bg-white/10 flex items-center justify-center mb-2">
+                  <Hash className="w-6 h-6" />
+                </div>
+                <p className="font-bold text-white">No Image Generated</p>
+                <p className="text-xs">Text-only Concept / Prompt</p>
               </div>
             )}
             

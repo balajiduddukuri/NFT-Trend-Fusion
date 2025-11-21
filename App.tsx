@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Layout } from './components/Layout';
 import { TrendSelector } from './components/TrendSelector';
 import { Customizer } from './components/Customizer';
@@ -18,7 +18,7 @@ const DEFAULT_CONFIG: NFTConfig = {
   additionalElements: ''
 };
 
-const AUTO_PILOT_INTERVAL_MS = 60000; // 1 minute for demo purposes (normally 1 hour)
+const AUTO_PILOT_INTERVAL_MS = 60000; // 1 minute for demo purposes
 
 export default function App() {
   const [appState, setAppState] = useState<AppState>(AppState.LOADING_TRENDS);
@@ -32,6 +32,16 @@ export default function App() {
 
   // Auto Pilot State
   const [isAutoPilotRunning, setIsAutoPilotRunning] = useState(false);
+  
+  // Initialize from localStorage
+  const [imageGenEnabled, setImageGenEnabled] = useState(() => {
+    const saved = localStorage.getItem('trendfusion_autopilot_image_gen');
+    return saved === 'true';
+  });
+
+  // Ref to track current value for the async loop
+  const imageGenEnabledRef = useRef(imageGenEnabled);
+
   const [autoPilotLogs, setAutoPilotLogs] = useState<AutoPilotLog[]>([]);
   const [nextAutoPilotRun, setNextAutoPilotRun] = useState<number | null>(null);
   const [autoPilotCount, setAutoPilotCount] = useState(0);
@@ -57,6 +67,36 @@ export default function App() {
     }
   }, [gallery]);
 
+  // Load AutoPilot logs from localStorage
+  useEffect(() => {
+    const savedLogs = localStorage.getItem('trendfusion_autopilot_logs');
+    if (savedLogs) {
+      try {
+        const parsed = JSON.parse(savedLogs);
+        setAutoPilotLogs(parsed);
+        const count = parsed.filter((l: AutoPilotLog) => l.action === 'Prompt Generated').length;
+        setAutoPilotCount(count);
+      } catch (e) {
+        console.error("Failed to parse autopilot logs", e);
+      }
+    }
+  }, []);
+
+  // Save AutoPilot logs to localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem('trendfusion_autopilot_logs', JSON.stringify(autoPilotLogs));
+    } catch (e) {
+      console.error("LocalStorage full or error saving logs", e);
+    }
+  }, [autoPilotLogs]);
+
+  // Sync imageGenEnabled to Ref and LocalStorage
+  useEffect(() => {
+    imageGenEnabledRef.current = imageGenEnabled;
+    localStorage.setItem('trendfusion_autopilot_image_gen', String(imageGenEnabled));
+  }, [imageGenEnabled]);
+
   // Initial Data Load
   useEffect(() => {
     const loadTrends = async () => {
@@ -76,7 +116,7 @@ export default function App() {
       if (!nextAutoPilotRun) {
          const nextTime = Date.now() + 1000; // Start almost immediately
          setNextAutoPilotRun(nextTime);
-         addLog('System started. Initializing first run...', 'pending');
+         addLog('System started. Initializing prompt generator...', 'pending');
       }
 
       const checkTimer = setInterval(() => {
@@ -108,11 +148,10 @@ export default function App() {
     setNextAutoPilotRun(nextTime);
 
     try {
-      addLog('Starting Generation Cycle', 'pending', `Cycle #${autoPilotCount + 1}`);
+      addLog('Starting Cycle', 'pending', `Cycle #${autoPilotCount + 1}`);
 
       // 1. Select Random Topics
-      addLog('Fetching latest trends...', 'pending');
-      // Refresh trends (simulated by using existing categories for speed, in real app would refetch)
+      addLog('Analyzing trends...', 'pending');
       const allTopics = categories.flatMap(c => c.topics);
       if (allTopics.length === 0) throw new Error("No topics available");
       
@@ -127,19 +166,26 @@ export default function App() {
         additionalElements: 'Optimized for social media impact'
       };
       
-      addLog('Configuration Set', 'success', `Topics: ${shuffledTopics.map(t => t.name).join(', ')} | Style: ${randomStyle}`);
-
       // 2. Generate Concept
-      addLog('Generating AI Concept...', 'pending');
+      addLog('Constructing Prompt...', 'pending');
       const concept = await generateNFTConcept(autoConfig);
-      addLog('Concept Created', 'success', concept.title);
 
-      // 3. Generate Image
-      addLog('Rendering Artwork (Imagen)...', 'pending');
-      const imageUrl = await generateNFTImage(concept.visualDescription, autoConfig.artStyle);
-      addLog('Artwork Rendered', 'success', '4K Image generated');
+      // 3. Generate Image (Optional)
+      let imageUrl: string | null = null;
+      if (imageGenEnabledRef.current) {
+        addLog('Generating Image...', 'pending');
+        try {
+          imageUrl = await generateNFTImage(concept.visualDescription, autoConfig.artStyle);
+          addLog('Image Created', 'success', 'Saved to gallery');
+        } catch (err) {
+          addLog('Image Gen Failed', 'error', 'Continuing with text only...');
+        }
+      }
 
-      // 4. Save to Gallery
+      // 4. Log Prompt
+      addLog('Prompt Generated', 'success', concept.visualDescription);
+
+      // 5. Save to Gallery
       const newNFT: GeneratedNFT = {
         id: Date.now().toString(),
         timestamp: Date.now(),
@@ -147,15 +193,6 @@ export default function App() {
         imageUrl
       };
       setGallery(prev => [newNFT, ...prev]);
-      
-      // 5. Mock Post to Twitter
-      addLog('Preparing Twitter Thread...', 'pending');
-      const tweetPreview = concept.socialMedia.twitterThread[0] || "New NFT Drop!";
-      
-      // Simulate API Latency
-      await new Promise(resolve => setTimeout(resolve, 1500));
-      
-      addLog('Posted to Twitter (Simulated)', 'success', `Tweet: "${tweetPreview.substring(0, 50)}..."`);
       
       setAutoPilotCount(prev => prev + 1);
       
@@ -249,6 +286,8 @@ export default function App() {
           logs={autoPilotLogs}
           nextRunTime={nextAutoPilotRun}
           onToggle={setIsAutoPilotRunning}
+          onToggleImageGen={setImageGenEnabled}
+          imageGenEnabled={imageGenEnabled}
           cycleCount={autoPilotCount}
         />
       );
